@@ -18,6 +18,65 @@ jobs:
           ref: main
           path: proxy-client
 
+      - name: Add public free-node sources
+        working-directory: proxy-client
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/dev/typenil/vpnclient/VpnClientApp.kt")
+          s = p.read_text()
+          call = "        seedPublicSources()\n"
+          if "seedPublicSources()" not in s:
+              needle = "        refreshUpdateAlwaysSubscriptions()\n"
+              assert needle in s, "startup hook not found"
+              s = s.replace(needle, call + needle, 1)
+              method = '''
+              /**
+               * First-run public community feeds. These are ordinary public subscriptions:
+               * the app fetches them through the existing size-limited parser/validator,
+               * stores them locally, and the existing WorkManager scheduler refreshes them.
+               * A failed/unavailable feed is skipped and never blocks app startup.
+               */
+              private fun seedPublicSources() {
+                  applicationScope.launch {
+                      val sources = listOf(
+                          "Free Nodes Radar" to "https://radarhub.top/v2ray.txt",
+                          "Free Sub Community" to "https://parsabrg.github.io/free_sub/sub.b64",
+                          "FreeNodeBiz Public Feed" to "https://freenode.biz/api/featured?format=nsubscribe",
+                      )
+                      val existing = try {
+                          subscriptionRepository.profiles.first().map { it.url }.toSet()
+                      } catch (e: Exception) {
+                          SecureLog.w("VpnClientApp", "public feed list unavailable", e)
+                          return@launch
+                      }
+                      for ((name, url) in sources) {
+                          if (url in existing) continue
+                          try {
+                              val result = subscriptionRepository.add(url, name)
+                              result.onSuccess {
+                                  SecureLog.i("VpnClientApp", "public feed added: $name")
+                              }.onFailure {
+                                  // Public feeds are best-effort. No source failure can
+                                  // remove a working subscription or stop the next source.
+                                  SecureLog.w("VpnClientApp", "public feed unavailable: $name")
+                              }
+                          } catch (e: kotlinx.coroutines.CancellationException) {
+                              throw e
+                          } catch (e: Exception) {
+                              SecureLog.w("VpnClientApp", "public feed import failed: $name")
+                          }
+                      }
+                  }
+              }
+
+              '''
+              needle2 = "    private fun refreshUpdateAlwaysSubscriptions() {"
+              assert needle2 in s, "method insertion point not found"
+              s = s.replace(needle2, method + needle2, 1)
+              p.write_text(s)
+          PY
+
       - name: Set up Java 25
         uses: actions/setup-java@v4
         with:
@@ -41,7 +100,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Proxy-Client-APK
+          name: Proxy-Client-APK-AC
           path: proxy-client/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
