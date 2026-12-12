@@ -34,27 +34,24 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          roots = list(Path("app/src/main").rglob("*.java")) + list(Path("app/src/main").rglob("*.kt"))
-          candidates = [p for p in roots if p.name == "MainActivity.java" or p.name == "MainActivity.kt"]
-          if not candidates:
-              raise SystemExit("找不到 MainActivity，无法生成应用内网页容器")
-          p = candidates[0]
+          files = list(Path("app/src/main").rglob("MainActivity.java")) + list(Path("app/src/main").rglob("MainActivity.kt"))
+          if not files:
+              raise SystemExit("找不到 MainActivity")
+          p = files[0]
           s = p.read_text()
           if "setWebViewClient" not in s and "webViewClient" not in s:
-              pattern = r"([A-Za-z_]\\w*)\\.loadUrl\\("
-              m = re.search(pattern, s)
+              m = re.search(r"([A-Za-z_][A-Za-z_0-9]*)[.]loadUrl[(]", s)
               if not m:
-                  raise SystemExit("MainActivity 中未找到 WebView.loadUrl")
+                  raise SystemExit("MainActivity 中没有 WebView.loadUrl")
               v = m.group(1)
-              line_start = s.rfind("\\n", 0, m.start()) + 1
-              indent = s[line_start: m.start()]
+              pos = s.rfind(chr(10), 0, m.start()) + 1
+              indent = s[pos:m.start()]
               if p.suffix == ".kt":
-                  insertion = indent + v + ".webViewClient = android.webkit.WebViewClient()\\n"
+                  add = indent + v + ".webViewClient = android.webkit.WebViewClient()" + chr(10)
               else:
-                  insertion = indent + v + ".setWebViewClient(new android.webkit.WebViewClient());\\n"
-              s = s[:line_start] + insertion + s[line_start:]
-              p.write_text(s)
-          print("WebViewClient 已设置，网页导航留在应用内")
+                  add = indent + v + ".setWebViewClient(new android.webkit.WebViewClient());" + chr(10)
+              p.write_text(s[:pos] + add + s[pos:])
+          print("已配置应用内 WebView")
           PY
 
       - name: 确认打包目标
