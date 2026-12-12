@@ -10,39 +10,112 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: 解压正确的安卓项目
+      - name: 解压安卓项目
         run: |
           unzip -q "小区问题登记安卓项目_已检查(2).zip" -d temp
           cp -R temp/community-register-android/. .
-          test -f app/src/main/assets/index.html
-          echo "已使用原始完整登记页面"
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: 检查登记页面与 Word 导出
+      - name: 写入应用内网页和文件保存功能
         run: |
-          test -s app/src/main/assets/index.html
-          grep -q "exportWord" app/src/main/assets/index.html
-          echo "登记页面及 Word 导出代码检查通过"
-
+          mkdir -p app/src/main/java/com/example/communityregister
+          cat > app/src/main/java/com/example/communityregister/MainActivity.java <<'JAVA'
+          package com.example.communityregister;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.os.Build;
+          import android.webkit.*;
+          import android.app.DownloadManager;
+          import android.net.Uri;
+          import android.os.Environment;
+          import android.content.*;
+          import android.provider.MediaStore;
+          import android.widget.Toast;
+          import android.util.Base64;
+          import java.io.*;
+          public class MainActivity extends Activity {
+            private WebView webView;
+            private static final String HOME="https://peaceful-concha-54bbb1.netlify.app/";
+            @Override protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              webView=new WebView(this); setContentView(webView);
+              WebSettings s=webView.getSettings();
+              s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);
+              s.setAllowFileAccess(true); s.setAllowContentAccess(true); s.setJavaScriptCanOpenWindowsAutomatically(true);
+              if(Build.VERSION.SDK_INT>=21){s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);CookieManager.getInstance().setAcceptThirdPartyCookies(webView,true);}
+              webView.addJavascriptInterface(new FileBridge(),"Android");
+              webView.setWebChromeClient(new WebChromeClient());
+              webView.setWebViewClient(new WebViewClient(){
+                @Override public void onPageFinished(WebView v,String url){
+                  super.onPageFinished(v,url);
+                  String js="(function(){if(window.__androidDownloadPatch)return;window.__androidDownloadPatch=true;"
+                    +"var m={};var old=URL.createObjectURL;URL.createObjectURL=function(b){var u=old.call(URL,b);m[u]=b;return u;};"
+                    +"var c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){var b=m[this.href||''];"
+                    +"if(b&&this.download&&window.Android){var r=new FileReader(),n=this.download||'download';"
+                    +"r.onloadend=function(){Android.saveFile(String(r.result).split(',')[1],n,b.type||'application/octet-stream');};"
+                    +"r.readAsDataURL(b);return;}return c.call(this);};})();";
+                  v.evaluateJavascript(js,null);
+                }
+              });
+              webView.setDownloadListener((url,ua,cd,mime,size)->{
+                try{
+                  DownloadManager.Request q=new DownloadManager.Request(Uri.parse(url));
+                  q.setMimeType(mime);q.addRequestHeader("User-Agent",ua);
+                  String cookie=CookieManager.getInstance().getCookie(url);if(cookie!=null)q.addRequestHeader("Cookie",cookie);
+                  q.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                  q.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"小区问题登记下载");
+                  ((DownloadManager)getSystemService(DOWNLOAD_SERVICE)).enqueue(q);
+                  Toast.makeText(this,"已开始下载，请在下载目录查看",Toast.LENGTH_LONG).show();
+                }catch(Exception e){Toast.makeText(this,"下载失败："+e.getMessage(),Toast.LENGTH_LONG).show();}
+              });
+              webView.loadUrl(HOME);
+            }
+            private class FileBridge {
+              @JavascriptInterface public void saveFile(String data,String name,String mime){
+                String n=(name==null||name.isEmpty())?"小区问题登记.doc":name.replaceAll("[\\\\/:*?\"<>|]","_");
+                try{
+                  byte[] bytes=Base64.decode(data,Base64.DEFAULT);
+                  if(Build.VERSION.SDK_INT>=29){
+                    ContentValues cv=new ContentValues();
+                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME,n);
+                    cv.put(MediaStore.MediaColumns.MIME_TYPE,mime==null?"application/octet-stream":mime);
+                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS);
+                    cv.put(MediaStore.MediaColumns.IS_PENDING,1);
+                    Uri u=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
+                    if(u==null)throw new Exception("无法创建文件");
+                    try(OutputStream out=getContentResolver().openOutputStream(u)){if(out==null)throw new Exception("无法写入文件");out.write(bytes);}
+                    ContentValues done=new ContentValues();done.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,done,null,null);
+                  }else{
+                    File d=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);if(!d.exists())d.mkdirs();
+                    try(FileOutputStream out=new FileOutputStream(new File(d,n))){out.write(bytes);}
+                  }
+                  runOnUiThread(()->Toast.makeText(MainActivity.this,"已保存到 Download/"+n,Toast.LENGTH_LONG).show());
+                }catch(Exception e){String msg=e.getMessage();runOnUiThread(()->Toast.makeText(MainActivity.this,"保存失败："+msg,Toast.LENGTH_LONG).show());}
+              }
+            }
+            @Override public void onBackPressed(){if(webView!=null&&webView.canGoBack())webView.goBack();else super.onBackPressed();}
+            @Override protected void onDestroy(){if(webView!=null){webView.destroy();webView=null;}super.onDestroy();}
+          }
+          JAVA
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("app/src/main/AndroidManifest.xml")
+          s=p.read_text()
+          if "android.permission.INTERNET" not in s:
+              s=s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\\n    <application', 1)
+          p.write_text(s)
+          PY
       - name: 编译 APK
         run: gradle assembleDebug
-
       - name: 检查 APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
-
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
       - name: 保存 APK
         uses: actions/upload-artifact@v4
         with:
-          name: community-register-apk-fixed
+          name: community-register-apk-webview
           path: app/build/outputs/apk/debug/app-debug.apk
