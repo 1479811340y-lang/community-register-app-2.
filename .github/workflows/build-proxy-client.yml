@@ -1,5 +1,5 @@
 name: Build Proxy Client APK
-# Build a GPL-3.0 Android client based on TypeNil/vpnclient-android.
+# GPL-3.0 Android proxy client based on TypeNil/vpnclient-android.
 
 on:
   push:
@@ -26,6 +26,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-37 build-tools;37.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
