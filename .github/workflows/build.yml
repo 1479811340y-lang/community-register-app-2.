@@ -34,17 +34,35 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          files = list(Path("app/src/main/java").rglob("MainActivity.java"))
-          if not files:
-              raise SystemExit("找不到 MainActivity.java，停止构建")
-          p = files[0]
+          roots = list(Path("app/src/main").rglob("*.java")) + list(Path("app/src/main").rglob("*.kt"))
+          candidates = [p for p in roots if "MainActivity" in p.name]
+          if not candidates:
+              raise SystemExit("找不到 Android 主界面源码")
+          p = candidates[0]
           s = p.read_text()
-          if "setWebViewClient" not in s:
-              s = re.sub(r'(webView\\.loadUrl\\s*\\()', 'webView.setWebViewClient(new android.webkit.WebViewClient());\\n        \\1', s, count=1)
-          if "setWebViewClient" not in s:
-              raise SystemExit("未能安全注入 WebViewClient")
-          p.write_text(s)
-          print("已设置 WebViewClient：网页将在应用内部打开")
+          if "setWebViewClient" in s or "webViewClient" in s:
+              print("WebViewClient 已存在，无需修改")
+          else:
+              lines = s.splitlines(True)
+              out = []
+              changed = False
+              for line in lines:
+                  if not changed and ".loadUrl(" in line:
+                      m = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\\.loadUrl\\(", line)
+                      if not m:
+                          raise SystemExit("无法识别 loadUrl 对应的 WebView 变量")
+                      v = m.group(1)
+                      indent = line[:len(line)-len(line.lstrip())]
+                      if p.suffix == ".kt":
+                          out.append(indent + v + ".webViewClient = android.webkit.WebViewClient()\\n")
+                      else:
+                          out.append(indent + v + ".setWebViewClient(new android.webkit.WebViewClient());\\n")
+                      changed = True
+                  out.append(line)
+              if not changed:
+                  raise SystemExit("主界面中没有找到 loadUrl 调用")
+              p.write_text("".join(out))
+              print("已设置 WebViewClient：网页将在应用内部打开")
           PY
 
       - name: 确认打包目标
