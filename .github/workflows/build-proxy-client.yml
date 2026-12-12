@@ -1,4 +1,5 @@
 name: Build Proxy Client APK
+# Build a GPL-3.0 Android client based on TypeNil/vpnclient-android.
 
 on:
   push:
