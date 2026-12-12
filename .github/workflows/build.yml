@@ -25,6 +25,10 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: 安装修复后的页面
+        run: |
+          cp "android-index.html" app/src/main/assets/index.html
+
       - name: 编译 APK
         run: gradle assembleDebug
 
