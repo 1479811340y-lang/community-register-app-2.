@@ -11,10 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 解压安卓项目
+      - name: 解压正确的安卓项目
         run: |
-          unzip -q "小区问题登记安卓项目_已检查.zip" -d temp
+          unzip -q "小区问题登记安卓项目_已检查(2).zip" -d temp
           cp -R temp/community-register-android/. .
+          test -f app/src/main/assets/index.html
+          echo "已使用原始完整登记页面"
 
       - uses: actions/setup-java@v4
         with:
@@ -25,76 +27,22 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: 安装修复后的页面
+      - name: 检查登记页面与 Word 导出
         run: |
-          cp "android-index.html" app/src/main/assets/index.html
-
-      - name: 修复 WebView 内部打开网站
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          files = list(Path("app/src/main").rglob("MainActivity.java")) + list(Path("app/src/main").rglob("MainActivity.kt"))
-          if not files:
-              raise SystemExit("找不到 MainActivity")
-          p = files[0]
-          s = p.read_text()
-          if "setWebViewClient" not in s and "webViewClient" not in s:
-              m = re.search(r"([A-Za-z_][A-Za-z_0-9]*)[.]loadUrl[(]", s)
-              if not m:
-                  raise SystemExit("MainActivity 中没有 WebView.loadUrl")
-              v = m.group(1)
-              pos = s.rfind(chr(10), 0, m.start()) + 1
-              indent = s[pos:m.start()]
-              if p.suffix == ".kt":
-                  add = indent + v + ".webViewClient = android.webkit.WebViewClient()" + chr(10)
-              else:
-                  add = indent + v + ".setWebViewClient(new android.webkit.WebViewClient());" + chr(10)
-              p.write_text(s[:pos] + add + s[pos:])
-          print("已配置应用内 WebView")
-          PY
-
-      - name: 确认打包目标
-        run: echo '目标网站 https://peaceful-concha-54bbb1.netlify.app/'
-
-
-      - name: 修复 APK 直接加载网站
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          root = Path("app/src/main")
-          target = "https://peaceful-concha-54bbb1.netlify.app/"
-          p = next(root.rglob("MainActivity.java"), None)
-          if p:
-              s = p.read_text()
-              m = re.search(r'(\w+)\.loadUrl\([^)]*\)', s)
-              if not m:
-                  raise SystemExit("MainActivity 没有 loadUrl")
-              w = m.group(1)
-              if "setJavaScriptEnabled" not in s:
-                  s = s[:m.start()] + w + ".getSettings().setJavaScriptEnabled(true);\\n        " + w + ".getSettings().setDomStorageEnabled(true);\\n        " + s[m.start():]
-                  m = re.search(r'(\w+)\.loadUrl\([^)]*\)', s)
-              if "setWebViewClient" not in s:
-                  s = s[:m.start()] + w + ".setWebViewClient(new android.webkit.WebViewClient());\\n        " + s[m.start():]
-                  m = re.search(r'(\w+)\.loadUrl\([^)]*\)', s)
-              s = s[:m.start()] + w + '.loadUrl("' + target + '")' + s[m.end():]
-              p.write_text(s)
-          else:
-              raise SystemExit("找不到 MainActivity.java")
-          manifest = root / "AndroidManifest.xml"
-          ms = manifest.read_text()
-          if "android.permission.INTERNET" not in ms:
-              ms = ms.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\\n    <application', 1)
-              manifest.write_text(ms)
-          print("已改为直接加载网站，启用 JavaScript、DOM 存储和网络权限")
-          PY
+          test -s app/src/main/assets/index.html
+          grep -q "exportWord" app/src/main/assets/index.html
+          echo "登记页面及 Word 导出代码检查通过"
 
       - name: 编译 APK
         run: gradle assembleDebug
 
+      - name: 检查 APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
       - name: 保存 APK
         uses: actions/upload-artifact@v4
         with:
-          name: community-register-apk
+          name: community-register-apk-fixed
           path: app/build/outputs/apk/debug/app-debug.apk
