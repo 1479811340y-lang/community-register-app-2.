@@ -35,34 +35,26 @@ jobs:
           from pathlib import Path
           import re
           roots = list(Path("app/src/main").rglob("*.java")) + list(Path("app/src/main").rglob("*.kt"))
-          candidates = [p for p in roots if "MainActivity" in p.name]
+          candidates = [p for p in roots if p.name == "MainActivity.java" or p.name == "MainActivity.kt"]
           if not candidates:
-              raise SystemExit("找不到 Android 主界面源码")
+              raise SystemExit("找不到 MainActivity，无法生成应用内网页容器")
           p = candidates[0]
           s = p.read_text()
-          if "setWebViewClient" in s or "webViewClient" in s:
-              print("WebViewClient 已存在，无需修改")
-          else:
-              lines = s.splitlines(True)
-              out = []
-              changed = False
-              for line in lines:
-                  if not changed and ".loadUrl(" in line:
-                      m = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\\.loadUrl\\(", line)
-                      if not m:
-                          raise SystemExit("无法识别 loadUrl 对应的 WebView 变量")
-                      v = m.group(1)
-                      indent = line[:len(line)-len(line.lstrip())]
-                      if p.suffix == ".kt":
-                          out.append(indent + v + ".webViewClient = android.webkit.WebViewClient()\\n")
-                      else:
-                          out.append(indent + v + ".setWebViewClient(new android.webkit.WebViewClient());\\n")
-                      changed = True
-                  out.append(line)
-              if not changed:
-                  raise SystemExit("主界面中没有找到 loadUrl 调用")
-              p.write_text("".join(out))
-              print("已设置 WebViewClient：网页将在应用内部打开")
+          if "setWebViewClient" not in s and "webViewClient" not in s:
+              pattern = r"([A-Za-z_]\\w*)\\.loadUrl\\("
+              m = re.search(pattern, s)
+              if not m:
+                  raise SystemExit("MainActivity 中未找到 WebView.loadUrl")
+              v = m.group(1)
+              line_start = s.rfind("\\n", 0, m.start()) + 1
+              indent = s[line_start: m.start()]
+              if p.suffix == ".kt":
+                  insertion = indent + v + ".webViewClient = android.webkit.WebViewClient()\\n"
+              else:
+                  insertion = indent + v + ".setWebViewClient(new android.webkit.WebViewClient());\\n"
+              s = s[:line_start] + insertion + s[line_start:]
+              p.write_text(s)
+          print("WebViewClient 已设置，网页导航留在应用内")
           PY
 
       - name: 确认打包目标
