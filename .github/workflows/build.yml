@@ -29,6 +29,24 @@ jobs:
         run: |
           cp "android-index.html" app/src/main/assets/index.html
 
+      - name: 修复 WebView 内部打开网站
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          files = list(Path("app/src/main/java").rglob("MainActivity.java"))
+          if not files:
+              raise SystemExit("找不到 MainActivity.java，停止构建")
+          p = files[0]
+          s = p.read_text()
+          if "setWebViewClient" not in s:
+              s = re.sub(r'(webView\\.loadUrl\\s*\\()', 'webView.setWebViewClient(new android.webkit.WebViewClient());\\n        \\1', s, count=1)
+          if "setWebViewClient" not in s:
+              raise SystemExit("未能安全注入 WebViewClient")
+          p.write_text(s)
+          print("已设置 WebViewClient：网页将在应用内部打开")
+          PY
+
       - name: 确认打包目标
         run: echo '目标网站 https://peaceful-concha-54bbb1.netlify.app/'
 
