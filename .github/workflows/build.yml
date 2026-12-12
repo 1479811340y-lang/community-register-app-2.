@@ -29,6 +29,9 @@ jobs:
         run: |
           cp "android-index.html" app/src/main/assets/index.html
 
+      - name: 确认打包目标
+        run: echo '目标网站 https://peaceful-concha-54bbb1.netlify.app/'
+
       - name: 编译 APK
         run: gradle assembleDebug
 
