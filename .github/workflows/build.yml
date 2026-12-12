@@ -57,6 +57,51 @@ jobs:
       - name: 确认打包目标
         run: echo '目标网站 https://peaceful-concha-54bbb1.netlify.app/'
 
+
+      - name: 修复 APK 直接加载网站
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("app/src/main")
+          target = "https://peaceful-concha-54bbb1.netlify.app/"
+          p = next(root.rglob("MainActivity.java"), None)
+          if p:
+              s = p.read_text()
+              m = re.search(r'([A-Za-z_][A-Za-z_0-9]*)\\.loadUrl\\(\\s*["\\'][^"\\']*["\\']\\s*\\)', s)
+              if not m:
+                  raise SystemExit("找不到 MainActivity 的 loadUrl")
+              w = m.group(1)
+              if "setJavaScriptEnabled" not in s:
+                  s = s[:m.start()] + w + '.getSettings().setJavaScriptEnabled(true);\\n        ' + w + '.getSettings().setDomStorageEnabled(true);\\n        ' + s[m.start():]
+                  m = re.search(r'([A-Za-z_][A-Za-z_0-9]*)\\.loadUrl\\(\\s*["\\'][^"\\']*["\\']\\s*\\)', s)
+              if "setWebViewClient" not in s:
+                  s = s[:m.start()] + w + '.setWebViewClient(new android.webkit.WebViewClient());\\n        ' + s[m.start():]
+                  m = re.search(r'([A-Za-z_][A-Za-z_0-9]*)\\.loadUrl\\(\\s*["\\'][^"\\']*["\\']\\s*\\)', s)
+              s = s[:m.start()] + w + '.loadUrl("' + target + '")' + s[m.end():]
+              p.write_text(s)
+          else:
+              p = next(root.rglob("MainActivity.kt"), None)
+              if not p:
+                  raise SystemExit("找不到 MainActivity")
+              s = p.read_text()
+              m = re.search(r'([A-Za-z_][A-Za-z_0-9]*)\\.loadUrl\\(\\s*["\\'][^"\\']*["\\']\\s*\\)', s)
+              if not m:
+                  raise SystemExit("找不到 MainActivity 的 loadUrl")
+              w = m.group(1)
+              if "webViewClient" not in s:
+                  s = s[:m.start()] + w + ".webViewClient = android.webkit.WebViewClient()\\n        " + s[m.start():]
+                  m = re.search(r'([A-Za-z_][A-Za-z_0-9]*)\\.loadUrl\\(\\s*["\\'][^"\\']*["\\']\\s*\\)', s)
+              s = s[:m.start()] + w + '.loadUrl("' + target + '")' + s[m.end():]
+              p.write_text(s)
+          manifest = root / "AndroidManifest.xml"
+          ms = manifest.read_text()
+          if "android.permission.INTERNET" not in ms:
+              ms = ms.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\\n    <application', 1)
+              manifest.write_text(ms)
+          print("已改为 WebView 直接加载线上网站，并启用网络权限")
+          PY
+
       - name: 编译 APK
         run: gradle assembleDebug
 
