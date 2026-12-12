@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>小区问题登记</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172033;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{background:#2563eb;color:white;padding:22px 18px 18px}header h1{font-size:22px;margin:0 0 6px}header p{margin:0;font-size:13px;opacity:.9}
+main{max-width:720px;margin:auto;padding:14px}.card{background:#fff;border-radius:14px;padding:16px;margin:0 0 13px;box-shadow:0 2px 10px #1020400c}
+h2{font-size:17px;margin:0 0 13px}.row{display:flex;gap:9px}.row>*{flex:1;min-width:0}
+label{display:block;font-size:13px;color:#526078;margin:10px 0 5px}
+input,textarea,select{width:100%;padding:12px;border:1px solid #d8dfeb;border-radius:9px;background:#fff;font-size:16px;color:#172033}
+textarea{min-height:90px;resize:vertical}
+button{border:0;border-radius:9px;padding:12px 14px;background:#2563eb;color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+button.secondary{background:#e8eefb;color:#214b9a}button.danger{background:#fff0f0;color:#b42318}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions button{flex:1}
+.item{border:1px solid #e3e8f1;border-radius:10px;padding:12px;margin-top:9px}.item strong{font-size:15px}.muted{color:#738097;font-size:13px;margin-top:5px;line-height:1.5}.problem{white-space:pre-wrap;margin-top:7px;line-height:1.5}
+.empty{color:#8490a3;text-align:center;padding:20px 5px;font-size:14px}
+small.note{display:block;color:#738097;line-height:1.5;margin-top:8px}
+</style></head>
+<body>
+<header><h1>🏘️ 小区问题登记</h1><p>本机保存 · 多小区管理 · 一键导出 Word</p></header>
+<main>
+<section class="card">
+<h2>新增一条记录</h2>
+<label>日期</label><input id="date" type="date">
+<label>小区名称</label><input id="community" list="communities" placeholder="例如：幸福花园"><datalist id="communities"></datalist>
+<div class="row">
+<div><label>楼栋</label><input id="building" placeholder="例如：3号楼"></div>
+<div><label>单元（选填）</label><input id="unit" placeholder="例如：2单元"></div>
+<div><label>房号</label><input id="room" placeholder="例如：502"></div>
+</div>
+<label>具体问题</label><textarea id="problem" placeholder="自由填写当天发现的问题……"></textarea>
+<label>备注（选填）</label><input id="remark" placeholder="其他补充">
+<div class="actions"><button onclick="saveRecord()">保存并继续添加</button><button class="secondary" onclick="clearForm()">清空</button></div>
+<small class="note">记录保存在当前手机/浏览器中。请定期导出备份，清理浏览器数据可能导致记录丢失。</small>
+</section>
+<section class="card">
+<h2>记录查询与导出</h2>
+<label>按小区筛选</label><input id="filterCommunity" list="communities" placeholder="留空显示全部" oninput="render()">
+<label>按日期筛选</label><input id="filterDate" type="date" onchange="render()">
+<div class="actions"><button onclick="exportWord()">导出 Word</button><button class="secondary" onclick="backup()">备份数据</button><button class="secondary" onclick="document.getElementById('restoreFile').click()">恢复备份</button><input id="restoreFile" type="file" accept="application/json" hidden onchange="restore(event)"></div>
+<div id="summary" class="muted"></div><div id="records"></div>
+</section>
+</main>
+<script>
+const KEY='community_issue_records_v1';let records=[];
+try{records=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){records=[]}
+const $=id=>document.getElementById(id);
+$('date').value=new Date().toISOString().slice(0,10);
+function persist(){
+ try{localStorage.setItem(KEY,JSON.stringify(records));render();return true}
+ catch(e){render();alert('当前打开方式不支持本机自动保存。请用 Safari 正式打开网页，或先点“备份数据”保存备份。错误：'+e.message);return false}
+}
+function clearForm(){['community','building','unit','room','problem','remark'].forEach(id=>$(id).value='')}
+function saveRecord(){
+ const r={id:Date.now()+Math.random(),date:$('date').value,community:$('community').value.trim(),building:$('building').value.trim(),unit:$('unit').value.trim(),room:$('room').value.trim(),problem:$('problem').value.trim(),remark:$('remark').value.trim()};
+ if(!r.date||!r.community||!r.room||!r.problem){alert('请至少填写：日期、小区名称、房号、具体问题。');return}
+ records.unshift(r);const ok=persist();clearForm();$('community').focus();if(ok)alert('已保存，可以继续录入下一户。');
+}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function filtered(){let c=$('filterCommunity').value.trim().toLowerCase(),d=$('filterDate').value;return records.filter(r=>(!c||r.community.toLowerCase().includes(c))&&(!d||r.date===d))}
+function render(){
+ const list=filtered();$('summary').textContent=`共 ${list.length} 条记录（全部记录 ${records.length} 条）`;
+ const names=[...new Set(records.map(r=>r.community).filter(Boolean))];$('communities').innerHTML=names.map(n=>`<option value="${esc(n)}">`).join('');
+ $('records').innerHTML=list.length?list.map(r=>{const dateText=r.date?`${r.date.slice(0,4)}年${Number(r.date.slice(5,7))}月${Number(r.date.slice(8,10))}日`:'';const address=[r.community,r.building,r.unit,r.room].filter(Boolean).join('');return `<div class="item"><div class="muted">${esc(dateText)}</div><strong>${esc(address)}</strong><div class="problem"><b>具体问题：</b>${esc(r.problem).replace(/\n/g,'<br>')}</div><div class="problem"><b>备注：</b>${esc(r.remark||'')}</div><div class="actions"><button class="secondary" onclick="editRecord('${r.id}')">编辑</button><button class="danger" onclick="deleteRecord('${r.id}')">删除</button></div></div>`}).join(''):'<div class="empty">还没有符合条件的记录</div>';
+}
+function deleteRecord(id){if(confirm('确定删除这条记录吗？')){records=records.filter(r=>String(r.id)!==id);persist()}}
+function editRecord(id){
+ const r=records.find(x=>String(x.id)===id);if(!r)return;
+ for(const k of ['date','community','building','unit','room','problem','remark'])$(k).value=r[k]||'';
+ records=records.filter(x=>String(x.id)!==id);persist();window.scrollTo({top:0,behavior:'smooth'});
+}
+function exportWord(){
+ const list=filtered();if(!list.length){alert('当前没有可导出的记录');return}
+ // 按日期先后、同日按录入顺序排列；每条记录采用便于打印的段落格式
+ const sorted=[...list].sort((a,b)=>a.date.localeCompare(b.date));
+ let body='';
+ for(const r of sorted){
+   const parts=[r.community,r.building,r.unit,r.room].filter(Boolean);
+   const address=parts.join('');
+   const dateText=r.date?`${r.date.slice(0,4)}年${Number(r.date.slice(5,7))}月${Number(r.date.slice(8,10))}日`:'';
+   body+=`<section class="entry"><p class="date">${esc(dateText)}</p><p class="address">${esc(address)}</p><p><strong>具体问题：</strong>${esc(r.problem).replace(/\n/g,'<br>')}</p><p><strong>备注：</strong>${esc(r.remark||'')}</p></section>`;
+ }
+ const doc=`<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:SimSun,serif;font-size:12pt;line-height:1.8;margin:2.2cm}.title{text-align:center;font-size:18pt;font-weight:bold;margin-bottom:20pt}.entry{page-break-inside:avoid;margin-bottom:22pt;padding-bottom:12pt;border-bottom:1px solid #bbb}.entry p{margin:4pt 0}.date{font-weight:bold}.address{font-weight:bold}.entry:last-child{border-bottom:0}</style></head><body><div class="title">小区问题登记</div><p>导出时间：${new Date().toLocaleString('zh-CN')}</p>${body}</body></html>`;
+ const blob=new Blob(['\ufeff',doc],{type:'application/msword'}),name=`小区问题登记_${$('filterDate').value||new Date().toISOString().slice(0,10)}.doc`;deliverFile(blob,name);
+}
+function deliverFile(blob,name){
+ // Android WebView/Chrome: prefer the native share sheet; never open a blank popup.
+ const file=new File([blob],name,{type:blob.type});
+ if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+   navigator.share({files:[file],title:name}).catch(err=>{
+     if(err && err.name!=='AbortError') downloadBlob(blob,name);
+   });
+   return;
+ }
+ downloadBlob(blob,name);
+}
+function downloadBlob(blob,name){
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');
+ a.href=url;a.download=name;a.style.display='none';
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),120000);
+}
+function backup(){const b=new Blob([JSON.stringify(records,null,2)],{type:'application/json'});deliverFile(b,'小区问题登记备份.json')}
+function restore(e){const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const x=JSON.parse(rd.result);if(!Array.isArray(x))throw 0;if(confirm(`将导入 ${x.length} 条记录，并与现有记录合并，继续吗？`)){records=[...x,...records];persist();alert('恢复完成')}}catch(_){alert('备份文件格式不正确')}};rd.readAsText(f);e.target.value=''}
+render();
+</script></body></html>
