@@ -127,7 +127,7 @@ jobs:
           s=p.read_text()
           if 'android.permission.INTERNET' not in s:
               s=s.replace('<application','<application',1)
-          s=s.replace('android:label="', 'android:label="小区问题登记" android:description="')
+          s=s.replace('android:label="', 'android:label="小区问题登记')
           p.write_text(s)
           PY
           echo "页面已写入，支持日期、小区、楼栋、室号、问题登记和 Word 导出"
