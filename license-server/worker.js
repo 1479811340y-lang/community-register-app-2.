@@ -23,6 +23,20 @@ export default {
    await env.LICENSES.put("session:"+token,JSON.stringify({code,device,expiresAt:now+86400000}),{expirationTtl:86400});
    return json({ok:true,token,expiresAt:lic.expiresAt||null,message:"授权成功"});
   }
+  if(url.pathname==="/api/validate" && req.method==="POST"){
+   let b;try{b=await req.json()}catch{return json({ok:false,error:"请求格式错误"},400)}
+   const token=String(b.token||""),device=String(b.deviceId||"");
+   if(!token||!device)return json({ok:false,error:"缺少会话信息"},400);
+   const raw=await env.LICENSES.get("session:"+token);
+   if(!raw)return json({ok:false,error:"登录已失效，请重新激活"},403);
+   const s=JSON.parse(raw), licRaw=await env.LICENSES.get("license:"+s.code);
+   if(s.device!==device||!licRaw)return json({ok:false,error:"设备或授权信息无效"},403);
+   const lic=JSON.parse(licRaw),now=Date.now();
+   if(lic.revoked)return json({ok:false,error:"授权码已停用"},403);
+   if(lic.expiresAt&&now>=lic.expiresAt)return json({ok:false,error:"授权码已过期"},403);
+   if(lic.deviceId!==device||s.expiresAt<=now)return json({ok:false,error:"登录已失效，请重新激活"},403);
+   return json({ok:true,expiresAt:lic.expiresAt||null,message:"授权有效"});
+  }
   if(url.pathname==="/api/admin/create" && req.method==="POST"){
    if(!env.ADMIN_KEY || req.headers.get("x-admin-key")!==env.ADMIN_KEY) return json({ok:false,error:"管理员密钥错误"},401);
    let b; try{b=await req.json()}catch{return json({ok:false,error:"请求格式错误"},400)}
