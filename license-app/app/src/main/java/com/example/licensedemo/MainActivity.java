@@ -19,7 +19,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     // 部署 Cloudflare Worker 后，把这里替换为你的 https://xxx.workers.dev
-    private static final String API_BASE = "https://YOUR-WORKER.workers.dev";
+    private static final String API_BASE = "https://autumn-star-9bb5.1479811340y.workers.dev";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private String deviceId;
     private EditText codeInput;
